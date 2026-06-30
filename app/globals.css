@@ -1,0 +1,26 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Code", "Fira Code", Menlo,
+    Consolas, monospace;
+}
+
+html,
+body {
+  background: #0e1117;
+  color: #e6eaf2;
+  font-family: var(--font-mono);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* base color helpers used in JSX (tailwind doesn't generate text-base-100/200/300/400 by default) */
+.text-base-100 { color: #e6eaf2; }
+.text-base-200 { color: #c7cedb; }
+.text-base-300 { color: #aab3c4; }
+.text-base-400 { color: #8893a6; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: #27303d; border-radius: 4px; }
+::-webkit-scrollbar-track { background: transparent; }

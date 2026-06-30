@@ -56,6 +56,8 @@ export interface ProcInfo {
   toolKey: string; // grouping key by tool
   protectedProc: boolean; // own session / critical -> cannot kill
   ports: number[];
+  cwd: string; // working dir (which project the process runs in)
+  project: string; // friendly project label derived from cwd
 }
 
 export interface ProcGroup {

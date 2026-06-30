@@ -175,6 +175,39 @@ function categorize(comm: string, cmdline: string): Category {
   return "other";
 }
 
+// Friendly project label from a process's working directory. The project root
+// is wherever the repo's `.git` lives — walk up from cwd to find it (this also
+// resolves a monorepo subdir like …/repo/apps/web back to the repo name).
+// Falls back to the cwd basename when nothing is a git repo. Cached per cwd
+// since working dirs are stable for a process's lifetime.
+const projectCache = new Map<string, string>();
+function basename(p: string): string {
+  const parts = p.split("/").filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : "/";
+}
+async function projectForCwd(cwd: string): Promise<string> {
+  if (!cwd) return "—";
+  const cached = projectCache.get(cwd);
+  if (cached !== undefined) return cached;
+
+  let result = "";
+  let dir = cwd;
+  for (let i = 0; i < 8 && dir && dir !== "/"; i++) {
+    try {
+      await fs.access(`${dir}/.git`);
+      result = basename(dir);
+      break;
+    } catch {
+      const cut = dir.lastIndexOf("/");
+      dir = cut > 0 ? dir.slice(0, cut) : "/";
+    }
+  }
+  if (!result) result = basename(cwd); // not a git repo -> use the cwd folder name
+
+  projectCache.set(cwd, result);
+  return result;
+}
+
 function toolKey(comm: string, cmdline: string, cat: Category): string {
   if (cat === "agent") return "claude";
   if (cat === "browser") {
@@ -196,10 +229,11 @@ async function readProcs(uptimeSec: number, ports: Map<number, number[]>): Promi
 
   for (const pid of pids) {
     try {
-      const [statRaw, statusRaw, cmdRaw] = await Promise.all([
+      const [statRaw, statusRaw, cmdRaw, cwd] = await Promise.all([
         fs.readFile(`/proc/${pid}/stat`, "utf8"),
         fs.readFile(`/proc/${pid}/status`, "utf8").catch(() => ""),
         fs.readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => ""),
+        fs.readlink(`/proc/${pid}/cwd`).catch(() => ""),
       ]);
 
       // comm is wrapped in (), may contain spaces/parens -> split on last ')'
@@ -280,6 +314,8 @@ async function readProcs(uptimeSec: number, ports: Map<number, number[]>): Promi
         toolKey: toolKey(comm, cmdline, category),
         protectedProc: false, // filled later
         ports: ports.get(pid) ?? [],
+        cwd,
+        project: await projectForCwd(cwd),
       });
     } catch {
       // pid vanished mid-read or permission denied — skip, never crash

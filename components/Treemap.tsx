@@ -12,7 +12,13 @@ const H = 460;
 
 type TreeDatum = { children: ProcGroup[] } | ProcGroup;
 
-export default function Treemap({ groups }: { groups: ProcGroup[] }) {
+export default function Treemap({
+  groups,
+  onSelect,
+}: {
+  groups: ProcGroup[];
+  onSelect?: (g: ProcGroup) => void;
+}) {
   const [hover, setHover] = useState<ProcGroup | null>(null);
 
   const nodes = useMemo<HierarchyRectangularNode<TreeDatum>[]>(() => {
@@ -42,7 +48,8 @@ export default function Treemap({ groups }: { groups: ProcGroup[] }) {
               animate={{ opacity: 1 }}
               onMouseEnter={() => setHover(g)}
               onMouseLeave={() => setHover((p) => (p?.key === g.key ? null : p))}
-              style={{ cursor: "default" }}
+              onClick={() => onSelect?.(g)}
+              style={{ cursor: onSelect ? "pointer" : "default" }}
             >
               <motion.rect
                 initial={{ x: n.x0, y: n.y0, width: w, height: h }}

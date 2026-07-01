@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useSnapshot } from "@/lib/useSnapshot";
 import { STATE_COLOR, CATEGORY_COLOR, CATEGORY_LABEL, fracState } from "@/lib/colors";
 import { bytes, gb, duration, pct } from "@/lib/format";
@@ -8,10 +9,18 @@ import Sparkline from "@/components/Sparkline";
 import CpuStrip from "@/components/CpuStrip";
 import Treemap from "@/components/Treemap";
 import CleanupPanel from "@/components/CleanupPanel";
-import type { Category } from "@/lib/types";
+import ProcessDrawer from "@/components/ProcessDrawer";
+import LogPanel from "@/components/LogPanel";
+import type { Category, ProcGroup } from "@/lib/types";
 
 export default function Page() {
   const { snap, connected, history } = useSnapshot();
+  const [selected, setSelected] = useState<ProcGroup | null>(null);
+  const [logsOpen, setLogsOpen] = useState(false);
+
+  // keep the drawer's group in sync with fresh snapshots (live data while open)
+  const selectedLive =
+    selected && snap ? snap.groups.find((g) => g.key === selected.key) ?? null : selected;
 
   if (!snap) {
     return (
@@ -49,7 +58,13 @@ export default function Page() {
             mode {snap.overcommitMode}
           </span>
         </div>
-        <div className="flex items-center gap-2 text-xs text-base-500">
+        <div className="flex items-center gap-3 text-xs text-base-500">
+          <button
+            onClick={() => setLogsOpen(true)}
+            className="rounded-md border border-base-600 px-2.5 py-1 text-base-300 transition hover:bg-base-700 hover:text-base-100"
+          >
+            Activity log
+          </button>
           <span className={connected ? "text-good" : "text-warn"}>{connected ? "● live 2s" : "○ reconnecting"}</span>
         </div>
       </header>
@@ -143,7 +158,9 @@ export default function Page() {
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-[1.55fr_1fr]">
         <div className="rounded-xl border border-base-600 bg-base-800/60 p-4">
           <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-base-100">Memory by process</h2>
+            <h2 className="text-sm font-semibold text-base-100">
+              Memory by process <span className="font-normal text-base-500">· click to drill in</span>
+            </h2>
             <div className="flex flex-wrap gap-2">
               {usedCats.map((c) => (
                 <span key={c} className="flex items-center gap-1 text-[10px] text-base-400">
@@ -153,10 +170,13 @@ export default function Page() {
               ))}
             </div>
           </div>
-          <Treemap groups={snap.groups} />
+          <Treemap groups={snap.groups} onSelect={setSelected} />
         </div>
-        <CleanupPanel groups={snap.cleanup} />
+        <CleanupPanel groups={snap.cleanup} onSelect={setSelected} />
       </section>
+
+      <ProcessDrawer group={selectedLive} processes={snap.processes} onClose={() => setSelected(null)} />
+      <LogPanel open={logsOpen} onClose={() => setLogsOpen(false)} />
 
       <footer className="mt-6 text-center text-[11px] text-base-500">
         WSL Pulse · reading live /proc · {snap.processes.length} processes · committed{" "}

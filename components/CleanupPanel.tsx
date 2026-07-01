@@ -6,7 +6,13 @@ import type { ProcGroup } from "@/lib/types";
 import { CATEGORY_COLOR, CATEGORY_LABEL } from "@/lib/colors";
 import { bytes, duration } from "@/lib/format";
 
-export default function CleanupPanel({ groups }: { groups: ProcGroup[] }) {
+export default function CleanupPanel({
+  groups,
+  onSelect,
+}: {
+  groups: ProcGroup[];
+  onSelect?: (g: ProcGroup) => void;
+}) {
   const [busy, setBusy] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ProcGroup | null>(null);
@@ -14,25 +20,34 @@ export default function CleanupPanel({ groups }: { groups: ProcGroup[] }) {
   const doKill = async (g: ProcGroup) => {
     setBusy(g.key);
     setConfirm(null);
+    // eslint-disable-next-line no-console
+    console.log("[wsl-pulse] kill →", g.label, g.pids);
     try {
       const res = await fetch("/api/kill", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pids: g.pids, signal: "SIGTERM" }),
+        body: JSON.stringify({ pids: g.pids, signal: "SIGTERM", label: g.label }),
       });
       const json = await res.json();
-      const ok = (json.results ?? []).filter((r: { ok: boolean }) => r.ok).length;
-      const failed = (json.results ?? []).filter((r: { ok: boolean }) => !r.ok);
+      // eslint-disable-next-line no-console
+      console.log("[wsl-pulse] kill result", json);
+      const results = json.results ?? [];
+      const ok = results.filter((r: { ok: boolean }) => r.ok).length;
+      const failed = results.filter((r: { ok: boolean }) => !r.ok);
       setToast(
         failed.length
           ? `Killed ${ok}/${g.pids.length} — ${failed[0].reason}`
-          : `Freed ~${bytes(g.rss)} (killed ${ok} process${ok > 1 ? "es" : ""})`
+          : g.managed
+            ? `Killed ${ok} — but these are managed and may respawn`
+            : `Freed ~${bytes(g.rss)} (killed ${ok} process${ok > 1 ? "es" : ""})`
       );
-    } catch {
-      setToast("Kill request failed");
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error("[wsl-pulse] kill failed", e);
+      setToast("Kill request failed — is the server reachable?");
     } finally {
       setBusy(null);
-      setTimeout(() => setToast(null), 4000);
+      setTimeout(() => setToast(null), 5000);
     }
   };
 
@@ -65,10 +80,15 @@ export default function CleanupPanel({ groups }: { groups: ProcGroup[] }) {
                 />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className="truncate text-sm font-medium text-base-100">
+                    <button
+                      onClick={() => onSelect?.(g)}
+                      className="truncate text-left text-sm font-medium text-base-100 hover:text-good hover:underline"
+                      title="Drill into these processes"
+                    >
                       {g.label}
                       {g.count > 1 ? ` ×${g.count}` : ""}
-                    </span>
+                      {g.count > 1 && <span className="ml-1 text-base-500">→</span>}
+                    </button>
                     <span className="shrink-0 text-[10px] uppercase tracking-wide text-base-500">
                       {CATEGORY_LABEL[g.category]}
                     </span>

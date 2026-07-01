@@ -56,6 +56,9 @@ export interface ProcInfo {
   toolKey: string; // grouping key by tool
   protectedProc: boolean; // own session / critical -> cannot kill
   ports: number[];
+  cwd: string; // working dir (which project the process runs in)
+  project: string; // friendly project label derived from cwd
+  managed: boolean; // auto-respawned by a parent (e.g. MCP servers) -> killing is futile while owner lives
 }
 
 export interface ProcGroup {
@@ -71,6 +74,7 @@ export interface ProcGroup {
   pids: number[];
   protectedGroup: boolean;
   ports: number[];
+  managed: boolean; // any member is auto-respawned -> the group will reappear after a kill
 }
 
 export interface LaunchVerdict {

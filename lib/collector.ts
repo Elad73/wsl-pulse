@@ -175,10 +175,55 @@ function categorize(comm: string, cmdline: string): Category {
   return "other";
 }
 
+// Friendly project label from a process's working directory. The project root
+// is wherever the repo's `.git` lives — walk up from cwd to find it (this also
+// resolves a monorepo subdir like …/repo/apps/web back to the repo name).
+// Falls back to the cwd basename when nothing is a git repo. Cached per cwd
+// since working dirs are stable for a process's lifetime.
+const projectCache = new Map<string, string>();
+function basename(p: string): string {
+  const parts = p.split("/").filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : "/";
+}
+async function projectForCwd(cwd: string): Promise<string> {
+  if (!cwd) return "—";
+  const cached = projectCache.get(cwd);
+  if (cached !== undefined) return cached;
+
+  let result = "";
+  let dir = cwd;
+  for (let i = 0; i < 8 && dir && dir !== "/"; i++) {
+    try {
+      await fs.access(`${dir}/.git`);
+      result = basename(dir);
+      break;
+    } catch {
+      const cut = dir.lastIndexOf("/");
+      dir = cut > 0 ? dir.slice(0, cut) : "/";
+    }
+  }
+  if (!result) result = basename(cwd); // not a git repo -> use the cwd folder name
+
+  projectCache.set(cwd, result);
+  return result;
+}
+
+// processes that a parent auto-restarts: killing them is futile while the owner
+// (e.g. the Claude session that spawned the MCP server) is alive.
+const MANAGED_RE = /(playwright-mcp|@playwright\/mcp|@modelcontextprotocol|\bmcp@|npm exec)/;
+function isManaged(cmdline: string): boolean {
+  return MANAGED_RE.test(cmdline);
+}
+
+const BROWSER_BIN_RE = /(\/chrome\b|chromium|headless_shell|msedge|\/firefox\b|chrome --type)/;
+
 function toolKey(comm: string, cmdline: string, cat: Category): string {
   if (cat === "agent") return "claude";
-  if (cat === "browser") {
-    if (/playwright/.test(cmdline)) return "playwright-chrome";
+  // MCP servers are node processes, NOT the browser — label them honestly so a
+  // "Playwright Chrome" row isn't really a pile of respawning MCP servers.
+  if (/(playwright-mcp|@playwright\/mcp)/.test(cmdline)) return "playwright-mcp";
+  if (cat === "browser" && BROWSER_BIN_RE.test(cmdline)) {
+    if (/playwright|ms-playwright/.test(cmdline)) return "playwright-chrome";
     return "chrome";
   }
   if (cat === "server") {
@@ -196,10 +241,11 @@ async function readProcs(uptimeSec: number, ports: Map<number, number[]>): Promi
 
   for (const pid of pids) {
     try {
-      const [statRaw, statusRaw, cmdRaw] = await Promise.all([
+      const [statRaw, statusRaw, cmdRaw, cwd] = await Promise.all([
         fs.readFile(`/proc/${pid}/stat`, "utf8"),
         fs.readFile(`/proc/${pid}/status`, "utf8").catch(() => ""),
         fs.readFile(`/proc/${pid}/cmdline`, "utf8").catch(() => ""),
+        fs.readlink(`/proc/${pid}/cwd`).catch(() => ""),
       ]);
 
       // comm is wrapped in (), may contain spaces/parens -> split on last ')'
@@ -261,6 +307,8 @@ async function readProcs(uptimeSec: number, ports: Map<number, number[]>): Promi
         score += 15;
         reasons.push("detached");
       }
+      const managed = isManaged(cmdline);
+      if (managed) reasons.push("↻ respawns");
       score = Math.min(100, Math.round(score));
 
       procs.push({
@@ -280,6 +328,9 @@ async function readProcs(uptimeSec: number, ports: Map<number, number[]>): Promi
         toolKey: toolKey(comm, cmdline, category),
         protectedProc: false, // filled later
         ports: ports.get(pid) ?? [],
+        cwd,
+        project: await projectForCwd(cwd),
+        managed,
       });
     } catch {
       // pid vanished mid-read or permission denied — skip, never crash
@@ -369,6 +420,7 @@ function buildGroups(procs: ProcInfo[]): ProcGroup[] {
       pids: list.map((p) => p.pid),
       protectedGroup: list.every((p) => p.protectedProc),
       ports,
+      managed: list.some((p) => p.managed),
     });
   }
   return groups.sort((a, b) => b.rss - a.rss);
@@ -378,6 +430,7 @@ function prettyLabel(key: string, sample: ProcInfo): string {
   if (key === "claude") return "claude agents";
   if (key === "chrome") return "Chrome";
   if (key === "playwright-chrome") return "Playwright Chrome";
+  if (key === "playwright-mcp") return "Playwright MCP servers";
   if (key.startsWith("devserver:")) return `${key.split(":")[1]} dev server`;
   return sample.comm || key;
 }

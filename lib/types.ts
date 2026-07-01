@@ -46,6 +46,7 @@ export interface ProcInfo {
   cmdline: string;
   category: Category;
   rss: number; // bytes (resident)
+  swap: number; // bytes resident in swap (VmSwap)
   cpu: number; // 0..100 instantaneous
   ageSec: number;
   cpuTimeSec: number; // cumulative cpu seconds

@@ -20,6 +20,10 @@ body {
 .text-base-200 { color: #c7cedb; }
 .text-base-300 { color: #aab3c4; }
 .text-base-400 { color: #8893a6; }
+/* base-500's palette token (#3a4456) is a background/border shade — far too dark
+   for text on the #0e1117 canvas (~1.6:1). It's only ever used as a text color
+   here, so lift it to a readable muted slate (~4.8:1) for all the secondary labels. */
+.text-base-500 { color: #7c8aa3; }
 
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: #27303d; border-radius: 4px; }

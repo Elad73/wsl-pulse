@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { ProcGroup } from "@/lib/types";
-import { CATEGORY_COLOR, CATEGORY_LABEL } from "@/lib/colors";
+import { CATEGORY_COLOR, CATEGORY_LABEL, killSafety } from "@/lib/colors";
 import { bytes, duration } from "@/lib/format";
 
 export default function CleanupPanel({
@@ -65,7 +65,14 @@ export default function CleanupPanel({
       ) : (
         <ul className="space-y-2">
           <AnimatePresence>
-            {groups.map((g) => (
+            {groups.map((g) => {
+              const verdict = killSafety({
+                protectedProc: g.protectedGroup,
+                managed: g.managed,
+                reasons: g.reasons,
+                staleness: g.staleness,
+              });
+              return (
               <motion.li
                 key={g.key}
                 layout
@@ -73,6 +80,7 @@ export default function CleanupPanel({
                 animate={{ opacity: 1, height: "auto" }}
                 exit={{ opacity: 0, height: 0 }}
                 className="flex items-center gap-3 rounded-lg bg-base-900/70 px-3 py-2"
+                style={{ boxShadow: `inset 3px 0 0 ${verdict.color}` }}
               >
                 <span
                   className="h-8 w-1 rounded-full"
@@ -94,13 +102,21 @@ export default function CleanupPanel({
                     </span>
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-1">
+                    {/* kill-safety verdict — the headline signal */}
+                    <span
+                      className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                      style={{ backgroundColor: verdict.color + "22", color: verdict.color }}
+                    >
+                      {verdict.label}
+                    </span>
                     {g.ports.map((p) => (
                       <span key={p} className="rounded bg-base-600/60 px-1.5 py-0.5 text-[10px] text-base-300">
                         :{p}
                       </span>
                     ))}
+                    {/* reasons are the *evidence* for reclaiming — neutral, not alarming */}
                     {g.reasons.map((r) => (
-                      <span key={r} className="rounded bg-crit/15 px-1.5 py-0.5 text-[10px] text-crit-soft">
+                      <span key={r} className="rounded bg-base-700 px-1.5 py-0.5 text-[10px] text-base-300">
                         {r}
                       </span>
                     ))}
@@ -121,7 +137,8 @@ export default function CleanupPanel({
                   {busy === g.key ? "…" : "Kill"}
                 </button>
               </motion.li>
-            ))}
+              );
+            })}
           </AnimatePresence>
         </ul>
       )}
@@ -133,7 +150,7 @@ export default function CleanupPanel({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
             onClick={() => setConfirm(null)}
           >
             <motion.div

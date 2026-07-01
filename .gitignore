@@ -32,3 +32,6 @@ next-env.d.ts
 
 # local live screenshots (may show other projects)
 /live-*.png
+
+# local dev knowledge base (keep out of the public example repo)
+/.claude/

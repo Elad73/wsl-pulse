@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import type { ProcGroup, ProcInfo } from "@/lib/types";
-import { CATEGORY_COLOR, CATEGORY_LABEL } from "@/lib/colors";
+import { CATEGORY_COLOR, CATEGORY_LABEL, killSafety } from "@/lib/colors";
 import { bytes, duration, pct } from "@/lib/format";
 
 interface Props {
@@ -72,7 +72,7 @@ export default function ProcessDrawer({ group, processes, onClose }: Props) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-40 flex justify-end bg-black/50"
+          className="fixed inset-0 z-40 flex justify-end bg-black/20"
           onClick={onClose}
         >
           <motion.aside
@@ -125,20 +125,27 @@ export default function ProcessDrawer({ group, processes, onClose }: Props) {
             {/* member list */}
             <div className="min-h-0 flex-1 overflow-y-auto p-3">
               <ul className="space-y-2">
-                {members.map((p) => (
-                  <li key={p.pid} className="rounded-lg border border-base-700 bg-base-800/60 p-3">
+                {members.map((p) => {
+                  const verdict = killSafety(p);
+                  return (
+                  <li
+                    key={p.pid}
+                    className="rounded-lg border border-base-700 bg-base-800/60 p-3"
+                    style={{ boxShadow: `inset 3px 0 0 ${verdict.color}` }}
+                  >
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="truncate text-sm font-semibold text-base-100">{p.project}</span>
                           <span className="shrink-0 rounded bg-base-700 px-1.5 py-0.5 text-[10px] tabular-nums text-base-300">
                             pid {p.pid}
                           </span>
-                          {p.protectedProc && (
-                            <span className="shrink-0 rounded bg-good/15 px-1.5 py-0.5 text-[10px] text-good">
-                              protected
-                            </span>
-                          )}
+                          <span
+                            className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                            style={{ backgroundColor: verdict.color + "22", color: verdict.color }}
+                          >
+                            {verdict.label}
+                          </span>
                         </div>
                         <div className="mt-1 truncate font-mono text-[11px] text-base-400" title={p.cmdline}>
                           {p.cmdline}
@@ -148,7 +155,7 @@ export default function ProcessDrawer({ group, processes, onClose }: Props) {
                         </div>
                         <div className="mt-1.5 flex flex-wrap items-center gap-1">
                           {p.reasons.map((r) => (
-                            <span key={r} className="rounded bg-crit/15 px-1.5 py-0.5 text-[10px] text-crit-soft">
+                            <span key={r} className="rounded bg-base-700 px-1.5 py-0.5 text-[10px] text-base-300">
                               {r}
                             </span>
                           ))}
@@ -170,7 +177,8 @@ export default function ProcessDrawer({ group, processes, onClose }: Props) {
                       </div>
                     </div>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             </div>
 

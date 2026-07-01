@@ -1,4 +1,4 @@
-import { appendFile, mkdir } from "fs/promises";
+import { appendFile, mkdir, readFile } from "fs/promises";
 import path from "path";
 
 // Server-side structured logger. Writes JSON lines to logs/wsl-pulse.log and
@@ -47,5 +47,27 @@ export const log = {
   info: (event: string, data?: Record<string, unknown>) => void write("info", event, data),
   warn: (event: string, data?: Record<string, unknown>) => void write("warn", event, data),
   error: (event: string, data?: Record<string, unknown>) => void write("error", event, data),
-  recent: (limit = 50): LogEntry[] => ring.slice(-limit).reverse(),
+  // Read from the log FILE, not the in-memory ring: Next.js bundles each API
+  // route separately, so the module-level `ring` in the /api/logs route is a
+  // different instance than the one the stream/kill/snapshot routes write to
+  // (it would always look empty). The file is the shared source of truth and
+  // also lets the panel show history that predates the current server process.
+  recent: async (limit = 50): Promise<LogEntry[]> => {
+    try {
+      const txt = await readFile(LOG_FILE, "utf8");
+      const lines = txt.split("\n").filter(Boolean);
+      const entries: LogEntry[] = [];
+      for (const line of lines.slice(-limit)) {
+        try {
+          entries.push(JSON.parse(line) as LogEntry);
+        } catch {
+          /* skip a partially-written / malformed line */
+        }
+      }
+      return entries.reverse(); // newest first
+    } catch {
+      // file missing (nothing logged yet) — fall back to this instance's ring
+      return ring.slice(-limit).reverse();
+    }
+  },
 };

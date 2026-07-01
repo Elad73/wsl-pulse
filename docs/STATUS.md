@@ -2,10 +2,11 @@
 
 | | |
 |---|---|
-| **Phase** | MVP built (M1 + M2) — working end-to-end |
-| **Last updated** | 2026-06-30 |
+| **Phase** | MVP + drill-down/logging/kill (PR #1) + per-widget drill-ins, capacity planner, kill-safety badges |
+| **Last updated** | 2026-07-02 |
 | **Run** | `npm run dev` → http://localhost:4750 |
 | **Stack** | Next.js 15 · React 19 · TypeScript · Tailwind · framer-motion · d3 (utils) |
+| **Merged** | PR #1 (2026-06-30): drill-down + structured logging + project-detection fix + reliable kill |
 
 ## What works (verified against live /proc)
 
@@ -39,6 +40,16 @@
 - ✅ **Structured logging** — `lib/logger.ts` writes JSON lines to `logs/wsl-pulse.log` and an
   in-memory ring. Kill requests/results, stream open/close, and errors are logged. Surfaced in
   the UI via the **Activity log** panel (`components/LogPanel.tsx`, `GET /api/logs`).
+- ✅ **Project detection fixed** — `project` now resolves the real git repo root (walk up from
+  cwd for `.git`, basename fallback), correct for nested layouts and monorepo subdirs. The
+  earlier folder-allowlist heuristic mislabeled deeply-nested projects.
+- ✅ **Reliable + honest kill** — `lib/kill.ts` now escalates SIGTERM → SIGKILL (verify with a
+  grace period, force-kill survivors). MCP node servers are relabeled **"Playwright MCP servers"**
+  (were mislabeled "Playwright Chrome") and carry a `managed` flag + `↻ respawns` chip, since
+  they auto-restart while their owner session lives. Both kill paths log to console + show a toast.
+- ✅ **SSE controller race fixed** — `app/api/stream/route.ts` guards every enqueue, stops the
+  interval on disconnect, and never overlaps a slow `collect()` (previously threw
+  `Controller is already closed`).
 
 ## ⚠️ Operational pitfall learned (caused a "broken UI" incident)
 
@@ -47,6 +58,37 @@ dev server's `.next/` directory, corrupting its in-memory webpack state → the 
 listening but serves 404s for all CSS/JS chunks (unstyled page) and 500s on lazily-compiled
 routes (`MODULE_NOT_FOUND`). Fix: stop dev, `rm -rf .next`, restart. To verify a prod build,
 stop the dev server first.
+
+## Added 2026-07-02 (third session)
+
+- ✅ **Per-widget drill-in** — every gauge tile (Memory/Swap/CPU/Disk) is clickable.
+  Memory/Swap/CPU open a `ResourceDrawer` (`components/ResourceDrawer.tsx`) listing the top
+  consumers ranked by that metric, each with a per-process kill + share bar. Disk opens a
+  `DiskDrawer` (`components/DiskDrawer.tsx`) with per-filesystem bars + biggest directories
+  (bounded, cached `du`); disk isn't a process so no kill — it flags reclaimable caches
+  (node_modules/.next/.npm).
+- ✅ **Per-process swap** — collector reads `VmSwap` from `/proc/<pid>/status`
+  (`ProcInfo.swap`); powers the Swap drill-in.
+- ✅ **Capacity planner** — `components/CapacityPanel.tsx` + `app/api/capacity/route.ts`.
+  Reads host limits (physical RAM via `powershell.exe`, cores via `nproc`, C: via `df`),
+  sliders for memory/swap/processors with live trade-off coloring, generates `.wslconfig`,
+  and writes it **after backing up**. **Never runs `wsl --shutdown`** — apply is copy-only.
+  Validation **fails closed** and enforces host hard-caps + a 4 GB Windows reserve (K-PIT-007).
+- ✅ **Kill-safety badges** — `killSafety()` in `lib/colors.ts` gives one verdict per
+  process/group: green "✓ safe to kill", amber "respawns if killed", blue "protected", slate
+  "killable · in use". Shown in the Cleanup panel + every drawer; reason chips recolored from
+  alarming red to neutral (they're evidence *for* reclaiming, not danger).
+- ✅ **Activity log fixed** — `logger.recent()` now reads the log file, not the per-route
+  in-memory ring: Next.js bundles each API route separately, so the ring the write routes
+  mutated was never the one `/api/logs` read (K-PIT-006). Panel was always empty despite a
+  populated `logs/wsl-pulse.log`.
+- ✅ **Readability** — `text-base-500` (`#3a4456`, a background shade) was used for ~19
+  secondary labels at ~1.6:1 contrast; lifted to `#7c8aa3`. Drawer overlays reduced
+  `bg-black/50 → /20` so the page stays readable behind side panels.
+
+### New pitfalls (this session → knowledge base)
+`K-PIT-006` cross-route module isolation · `K-PIT-007` fail-open validation · `K-PIT-008`
+`execSync` freezes SSE · `K-PIT-009` WSL→Windows interop is slow/flaky/shell-mangled.
 
 ## Next candidates (from PRD M3/P1)
 

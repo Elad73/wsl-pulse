@@ -269,6 +269,12 @@ async function readProcs(uptimeSec: number, ports: Map<number, number[]>): Promi
       if (m) rss = parseInt(m[1], 10) * KB;
       else rss = parseInt(rest[21], 10) * PAGE; // field 24 rss in pages
 
+      // VmSwap (kB) — how much of this process has been pushed to swap; absent
+      // from status for kernel threads and processes with nothing swapped out.
+      let swap = 0;
+      const sm = statusRaw.match(/VmSwap:\s+(\d+)/);
+      if (sm) swap = parseInt(sm[1], 10) * KB;
+
       // instantaneous cpu via delta
       let cpu = 0;
       const prev = prevProcCpu.get(pid);
@@ -318,6 +324,7 @@ async function readProcs(uptimeSec: number, ports: Map<number, number[]>): Promi
         cmdline,
         category,
         rss,
+        swap,
         cpu,
         ageSec,
         cpuTimeSec,

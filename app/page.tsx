@@ -10,13 +10,19 @@ import CpuStrip from "@/components/CpuStrip";
 import Treemap from "@/components/Treemap";
 import CleanupPanel from "@/components/CleanupPanel";
 import ProcessDrawer from "@/components/ProcessDrawer";
+import ResourceDrawer, { type ResourceMetric } from "@/components/ResourceDrawer";
+import DiskDrawer from "@/components/DiskDrawer";
 import LogPanel from "@/components/LogPanel";
+import CapacityPanel from "@/components/CapacityPanel";
 import type { Category, ProcGroup } from "@/lib/types";
 
 export default function Page() {
   const { snap, connected, history } = useSnapshot();
   const [selected, setSelected] = useState<ProcGroup | null>(null);
+  const [drill, setDrill] = useState<ResourceMetric | null>(null);
+  const [diskOpen, setDiskOpen] = useState(false);
   const [logsOpen, setLogsOpen] = useState(false);
+  const [capOpen, setCapOpen] = useState(false);
 
   // keep the drawer's group in sync with fresh snapshots (live data while open)
   const selectedLive =
@@ -60,6 +66,13 @@ export default function Page() {
         </div>
         <div className="flex items-center gap-3 text-xs text-base-500">
           <button
+            onClick={() => setCapOpen(true)}
+            className="rounded-md border border-crit/40 bg-crit/10 px-2.5 py-1 text-crit-soft transition hover:bg-crit/20"
+            title="Raise/lower WSL RAM, swap, CPU ceilings — restarts WSL"
+          >
+            ⚙ Capacity
+          </button>
+          <button
             onClick={() => setLogsOpen(true)}
             className="rounded-md border border-base-600 px-2.5 py-1 text-base-300 transition hover:bg-base-700 hover:text-base-100"
           >
@@ -88,9 +101,9 @@ export default function Page() {
         </div>
       </section>
 
-      {/* gauges */}
+      {/* gauges — each tile drills into what's consuming it */}
       <section className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Tile>
+        <Tile onClick={() => setDrill("memory")}>
           <Gauge
             value={memFrac}
             state={v.state}
@@ -107,7 +120,7 @@ export default function Page() {
           </Mini>
         </Tile>
 
-        <Tile>
+        <Tile onClick={() => setDrill("swap")}>
           <Gauge
             value={swapFrac}
             state={fracState(swapFrac, 0.4, 0.7)}
@@ -121,7 +134,7 @@ export default function Page() {
           </Mini>
         </Tile>
 
-        <Tile>
+        <Tile onClick={() => setDrill("cpu")}>
           <Gauge
             value={cpuFrac}
             state={fracState(cpuFrac, 0.75, 0.9)}
@@ -134,7 +147,7 @@ export default function Page() {
           </Mini>
         </Tile>
 
-        <Tile>
+        <Tile onClick={() => setDiskOpen(true)}>
           <Gauge
             value={rootDisk ? rootDisk.usePct / 100 : 0}
             state={fracState(rootDisk ? rootDisk.usePct / 100 : 0, 0.8, 0.92)}
@@ -176,6 +189,9 @@ export default function Page() {
       </section>
 
       <ProcessDrawer group={selectedLive} processes={snap.processes} onClose={() => setSelected(null)} />
+      <ResourceDrawer metric={drill} processes={snap.processes} onClose={() => setDrill(null)} />
+      <DiskDrawer open={diskOpen} disks={snap.disks} onClose={() => setDiskOpen(false)} />
+      <CapacityPanel open={capOpen} onClose={() => setCapOpen(false)} />
       <LogPanel open={logsOpen} onClose={() => setLogsOpen(false)} />
 
       <footer className="mt-6 text-center text-[11px] text-base-500">
@@ -186,11 +202,18 @@ export default function Page() {
   );
 }
 
-function Tile({ children }: { children: React.ReactNode }) {
+function Tile({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) {
   return (
-    <div className="flex flex-col items-center gap-2 rounded-xl border border-base-600 bg-base-800/60 p-3">
+    <button
+      type="button"
+      onClick={onClick}
+      className="group relative flex w-full flex-col items-center gap-2 rounded-xl border border-base-600 bg-base-800/60 p-3 text-left transition hover:border-base-500 hover:bg-base-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-base-500"
+    >
+      <span className="pointer-events-none absolute right-2.5 top-2.5 text-xs text-base-500 opacity-0 transition group-hover:opacity-100">
+        drill in ↗
+      </span>
       {children}
-    </div>
+    </button>
   );
 }
 

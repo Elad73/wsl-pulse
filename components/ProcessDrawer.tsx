@@ -36,6 +36,8 @@ export default function ProcessDrawer({ group, processes, onClose }: Props) {
 
   const killOne = async (p: ProcInfo) => {
     setBusy(p.pid);
+    // eslint-disable-next-line no-console
+    console.log("[wsl-pulse] kill → pid", p.pid, p.project, p.comm);
     try {
       const res = await fetch("/api/kill", {
         method: "POST",
@@ -43,13 +45,23 @@ export default function ProcessDrawer({ group, processes, onClose }: Props) {
         body: JSON.stringify({ pids: [p.pid], signal: "SIGTERM", label: `${p.project}/${p.comm}` }),
       });
       const json = await res.json();
+      // eslint-disable-next-line no-console
+      console.log("[wsl-pulse] kill result", json);
       const r = (json.results ?? [])[0];
-      setToast(r?.ok ? `Killed pid ${p.pid} — freed ~${bytes(p.rss)}` : `Refused: ${r?.reason ?? "error"}`);
-    } catch {
-      setToast("Kill request failed");
+      setToast(
+        r?.ok
+          ? p.managed
+            ? `Killed pid ${p.pid} — managed, may respawn`
+            : `Killed pid ${p.pid} — freed ~${bytes(p.rss)}`
+          : `Refused: ${r?.reason ?? "error"}`
+      );
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error("[wsl-pulse] kill failed", e);
+      setToast("Kill request failed — is the server reachable?");
     } finally {
       setBusy(null);
-      setTimeout(() => setToast(null), 3500);
+      setTimeout(() => setToast(null), 4000);
     }
   };
 

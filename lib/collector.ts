@@ -208,10 +208,22 @@ async function projectForCwd(cwd: string): Promise<string> {
   return result;
 }
 
+// processes that a parent auto-restarts: killing them is futile while the owner
+// (e.g. the Claude session that spawned the MCP server) is alive.
+const MANAGED_RE = /(playwright-mcp|@playwright\/mcp|@modelcontextprotocol|\bmcp@|npm exec)/;
+function isManaged(cmdline: string): boolean {
+  return MANAGED_RE.test(cmdline);
+}
+
+const BROWSER_BIN_RE = /(\/chrome\b|chromium|headless_shell|msedge|\/firefox\b|chrome --type)/;
+
 function toolKey(comm: string, cmdline: string, cat: Category): string {
   if (cat === "agent") return "claude";
-  if (cat === "browser") {
-    if (/playwright/.test(cmdline)) return "playwright-chrome";
+  // MCP servers are node processes, NOT the browser — label them honestly so a
+  // "Playwright Chrome" row isn't really a pile of respawning MCP servers.
+  if (/(playwright-mcp|@playwright\/mcp)/.test(cmdline)) return "playwright-mcp";
+  if (cat === "browser" && BROWSER_BIN_RE.test(cmdline)) {
+    if (/playwright|ms-playwright/.test(cmdline)) return "playwright-chrome";
     return "chrome";
   }
   if (cat === "server") {
@@ -295,6 +307,8 @@ async function readProcs(uptimeSec: number, ports: Map<number, number[]>): Promi
         score += 15;
         reasons.push("detached");
       }
+      const managed = isManaged(cmdline);
+      if (managed) reasons.push("↻ respawns");
       score = Math.min(100, Math.round(score));
 
       procs.push({
@@ -316,6 +330,7 @@ async function readProcs(uptimeSec: number, ports: Map<number, number[]>): Promi
         ports: ports.get(pid) ?? [],
         cwd,
         project: await projectForCwd(cwd),
+        managed,
       });
     } catch {
       // pid vanished mid-read or permission denied — skip, never crash
@@ -405,6 +420,7 @@ function buildGroups(procs: ProcInfo[]): ProcGroup[] {
       pids: list.map((p) => p.pid),
       protectedGroup: list.every((p) => p.protectedProc),
       ports,
+      managed: list.some((p) => p.managed),
     });
   }
   return groups.sort((a, b) => b.rss - a.rss);
@@ -414,6 +430,7 @@ function prettyLabel(key: string, sample: ProcInfo): string {
   if (key === "claude") return "claude agents";
   if (key === "chrome") return "Chrome";
   if (key === "playwright-chrome") return "Playwright Chrome";
+  if (key === "playwright-mcp") return "Playwright MCP servers";
   if (key.startsWith("devserver:")) return `${key.split(":")[1]} dev server`;
   return sample.comm || key;
 }

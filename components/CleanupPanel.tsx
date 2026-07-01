@@ -20,6 +20,8 @@ export default function CleanupPanel({
   const doKill = async (g: ProcGroup) => {
     setBusy(g.key);
     setConfirm(null);
+    // eslint-disable-next-line no-console
+    console.log("[wsl-pulse] kill →", g.label, g.pids);
     try {
       const res = await fetch("/api/kill", {
         method: "POST",
@@ -27,18 +29,25 @@ export default function CleanupPanel({
         body: JSON.stringify({ pids: g.pids, signal: "SIGTERM", label: g.label }),
       });
       const json = await res.json();
-      const ok = (json.results ?? []).filter((r: { ok: boolean }) => r.ok).length;
-      const failed = (json.results ?? []).filter((r: { ok: boolean }) => !r.ok);
+      // eslint-disable-next-line no-console
+      console.log("[wsl-pulse] kill result", json);
+      const results = json.results ?? [];
+      const ok = results.filter((r: { ok: boolean }) => r.ok).length;
+      const failed = results.filter((r: { ok: boolean }) => !r.ok);
       setToast(
         failed.length
           ? `Killed ${ok}/${g.pids.length} — ${failed[0].reason}`
-          : `Freed ~${bytes(g.rss)} (killed ${ok} process${ok > 1 ? "es" : ""})`
+          : g.managed
+            ? `Killed ${ok} — but these are managed and may respawn`
+            : `Freed ~${bytes(g.rss)} (killed ${ok} process${ok > 1 ? "es" : ""})`
       );
-    } catch {
-      setToast("Kill request failed");
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.error("[wsl-pulse] kill failed", e);
+      setToast("Kill request failed — is the server reachable?");
     } finally {
       setBusy(null);
-      setTimeout(() => setToast(null), 4000);
+      setTimeout(() => setToast(null), 5000);
     }
   };
 

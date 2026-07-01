@@ -62,9 +62,24 @@ export interface KillResult {
   reason: string;
 }
 
-export async function killPids(pids: number[], signal: "SIGTERM" | "SIGKILL" = "SIGTERM"): Promise<KillResult[]> {
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0); // signal 0 = existence check
+    return true;
+  } catch {
+    return false; // ESRCH -> gone
+  }
+};
+
+export async function killPids(
+  pids: number[],
+  signal: "SIGTERM" | "SIGKILL" = "SIGTERM",
+  escalate = true
+): Promise<KillResult[]> {
   const safe = await protectedSet();
   const results: KillResult[] = [];
+  const escalatePids: number[] = [];
+
   for (const pid of pids) {
     if (!Number.isInteger(pid) || pid <= 1) {
       results.push({ pid, ok: false, reason: "invalid pid" });
@@ -74,12 +89,33 @@ export async function killPids(pids: number[], signal: "SIGTERM" | "SIGKILL" = "
       results.push({ pid, ok: false, reason: "protected (system or monitor's own tree)" });
       continue;
     }
+    if (!alive(pid)) {
+      results.push({ pid, ok: true, reason: "already gone" });
+      continue;
+    }
     try {
       process.kill(pid, signal);
       results.push({ pid, ok: true, reason: `sent ${signal}` });
+      if (signal === "SIGTERM" && escalate) escalatePids.push(pid);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : String(e);
       results.push({ pid, ok: false, reason: msg });
+    }
+  }
+
+  // Escalate: give SIGTERM a grace period, then SIGKILL anything still alive
+  // (chrome/node servers frequently ignore SIGTERM).
+  if (escalatePids.length) {
+    await new Promise((r) => setTimeout(r, 700));
+    for (const pid of escalatePids) {
+      if (!alive(pid)) continue; // SIGTERM worked
+      try {
+        process.kill(pid, "SIGKILL");
+        const r = results.find((x) => x.pid === pid);
+        if (r) r.reason = "SIGTERM ignored → SIGKILL";
+      } catch {
+        /* died in the race — fine */
+      }
     }
   }
   return results;
